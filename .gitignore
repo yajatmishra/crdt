@@ -1,0 +1,6 @@
+node_modules/
+dist/
+server/bin/
+.claude/
+*.log
+.DS_Store

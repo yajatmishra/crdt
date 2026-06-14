@@ -1,0 +1,57 @@
+# Full topology: Postgres (durable op log + snapshots), Redis (cross-instance
+# fan-out), TWO server instances (the horizontal-scaling path is always
+# exercised, not a theoretical diagram), and nginx serving the frontend while
+# round-robining WebSockets across both instances.
+#
+#   docker compose up --build    →  http://localhost:3000
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: collab
+      POSTGRES_PASSWORD: collab
+      POSTGRES_DB: collab
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U collab -d collab"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  server1: &server
+    build: ./server
+    environment:
+      ADDR: ":8080"
+      DATABASE_URL: postgres://collab:collab@postgres:5432/collab?sslmode=disable
+      REDIS_ADDR: redis:6379
+      ALLOWED_ORIGINS: localhost:3000
+      SNAPSHOT_EVERY: "200"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  server2: *server
+
+  web:
+    build: ./web
+    ports:
+      - "3000:80"
+    depends_on:
+      - server1
+      - server2
+
+volumes:
+  pgdata:
